@@ -2,7 +2,7 @@
 set -e
 
 APP_NAME="Switchboard"
-VERSION="1.0.0"
+VERSION="1.1.0"
 BUILD_DIR=".build/release"
 BUNDLE_DIR="$BUILD_DIR/$APP_NAME.app"
 DMG_DIR=".build/dmg"
