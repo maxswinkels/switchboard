@@ -8,15 +8,22 @@ BUNDLE_DIR="$BUILD_DIR/$APP_NAME.app"
 DMG_DIR=".build/dmg"
 DMG_PATH=".build/$APP_NAME-$VERSION.dmg"
 
-echo "==> Building release..."
-swift build -c release
+echo "==> Building release (arm64)..."
+swift build -c release --arch arm64
+
+echo "==> Building release (x86_64)..."
+swift build -c release --arch x86_64
+
+echo "==> Creating universal binary..."
+ARM_BIN=".build/arm64-apple-macosx/release/$APP_NAME"
+X86_BIN=".build/x86_64-apple-macosx/release/$APP_NAME"
 
 echo "==> Creating app bundle..."
 rm -rf "$BUNDLE_DIR"
 mkdir -p "$BUNDLE_DIR/Contents/MacOS"
 mkdir -p "$BUNDLE_DIR/Contents/Resources"
 
-cp "$BUILD_DIR/$APP_NAME" "$BUNDLE_DIR/Contents/MacOS/$APP_NAME"
+lipo -create "$ARM_BIN" "$X86_BIN" -output "$BUNDLE_DIR/Contents/MacOS/$APP_NAME"
 
 if [ -f "AppIcon.icns" ]; then
     cp AppIcon.icns "$BUNDLE_DIR/Contents/Resources/AppIcon.icns"
@@ -56,6 +63,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" << PLIST
 </dict>
 </plist>
 PLIST
+
+echo "==> Signing app bundle..."
+codesign --force --deep -s - "$BUNDLE_DIR"
 
 echo "==> Creating DMG..."
 rm -rf "$DMG_DIR"
