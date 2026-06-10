@@ -79,6 +79,11 @@ struct SwitchboardApp: App {
 
                 Divider()
 
+                Button("Manage IP Addresses...") {
+                    viewModel.showManageIPs = true
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+
                 Button("Backups...") {
                     showBackups = true
                 }

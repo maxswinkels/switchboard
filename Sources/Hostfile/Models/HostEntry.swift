@@ -14,6 +14,11 @@ struct HostEntry: Identifiable, Hashable, Codable {
     }
 
     var isValidIP: Bool {
+        Self.isValidIP(ip)
+    }
+
+    /// Shared IPv4/IPv6 validation, reused by `SavedIP` so there is a single source of truth.
+    static func isValidIP(_ ip: String) -> Bool {
         // IPv4
         let ipv4Parts = ip.split(separator: ".")
         if ipv4Parts.count == 4 && ipv4Parts.allSatisfy({ part in

@@ -15,8 +15,18 @@ final class HostsViewModel: ObservableObject {
     @Published var showImportPanel = false
     @Published var editingEntryID: UUID? = nil
     @Published var showEditSheet = false
+    @Published var savedIPs: [SavedIP] = []
+    @Published var showManageIPs = false
+    // Set when the user jumps from the entry editor to the IP manager, so the
+    // manager opens only after the editor sheet has fully dismissed.
+    private var pendingManageIPs = false
 
     private let manager = HostsFileManager()
+    private let ipStore = IPAddressStore()
+
+    init() {
+        loadSavedIPs()
+    }
 
     var filteredEntries: [HostEntry] {
         if searchText.isEmpty {
@@ -72,6 +82,29 @@ final class HostsViewModel: ObservableObject {
     func editEntry(_ entry: HostEntry) {
         editingEntryID = entry.id
         showEditSheet = true
+    }
+
+    /// Jump from the entry editor to the IP manager. Dismiss the editor first;
+    /// `finishEditing()` (the editor sheet's onDismiss) opens the manager once
+    /// the editor is fully gone, avoiding two sheets presenting at once.
+    func requestManageIPsFromEditor() {
+        pendingManageIPs = true
+        showEditSheet = false
+    }
+
+    /// Runs when the entry editor sheet dismisses (any reason). Discards a
+    /// brand-new entry the user never filled in, then performs any pending
+    /// hand-off to the IP manager.
+    func finishEditing() {
+        if let id = editingEntryID,
+           let entry = entries.first(where: { $0.id == id }),
+           entry.domain.trimmingCharacters(in: .whitespaces).isEmpty {
+            entries.removeAll { $0.id == id }
+        }
+        if pendingManageIPs {
+            pendingManageIPs = false
+            showManageIPs = true
+        }
     }
 
     func duplicateEntry(_ entry: HostEntry) {
@@ -135,6 +168,64 @@ final class HostsViewModel: ObservableObject {
                 if let index = self.entries.firstIndex(where: { $0.id == id }) {
                     self.entries[index] = newValue
                     self.markChanged()
+                }
+            }
+        )
+    }
+
+    // MARK: - Saved IP addresses
+
+    func loadSavedIPs() {
+        if let stored = ipStore.load() {
+            savedIPs = stored
+        } else {
+            // First launch: seed common addresses and persist them.
+            savedIPs = IPAddressStore.defaultIPs
+            ipStore.save(savedIPs)
+        }
+    }
+
+    private func persistSavedIPs() {
+        ipStore.save(savedIPs)
+    }
+
+    @discardableResult
+    func addSavedIP(address: String = "", label: String = "") -> UUID {
+        let ip = SavedIP(address: address, label: label)
+        savedIPs.append(ip)
+        persistSavedIPs()
+        return ip.id
+    }
+
+    func deleteSavedIP(_ ip: SavedIP) {
+        savedIPs.removeAll { $0.id == ip.id }
+        persistSavedIPs()
+    }
+
+    func moveSavedIP(from source: IndexSet, to destination: Int) {
+        savedIPs.move(fromOffsets: source, toOffset: destination)
+        persistSavedIPs()
+    }
+
+    /// Drop rows that aren't a usable address — blank "add" rows the user never
+    /// filled in, or invalid addresses that could never be picked successfully.
+    func cleanupSavedIPs() {
+        let cleaned = savedIPs.filter { $0.isValidAddress }
+        if cleaned.count != savedIPs.count {
+            savedIPs = cleaned
+        }
+        persistSavedIPs()
+    }
+
+    func bindingForSavedIP(id: UUID) -> Binding<SavedIP> {
+        Binding(
+            get: {
+                self.savedIPs.first(where: { $0.id == id }) ?? SavedIP()
+            },
+            set: { newValue in
+                if let index = self.savedIPs.firstIndex(where: { $0.id == id }) {
+                    self.savedIPs[index] = newValue
+                    self.persistSavedIPs()
                 }
             }
         )
@@ -227,6 +318,20 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .disabled(viewModel.entries.isEmpty)
                 .help("Export entries to JSON")
+
+                // Manage IP addresses
+                Button(action: { viewModel.showManageIPs = true }) {
+                    Image(systemName: "network")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.primary)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color(.controlBackgroundColor))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Manage IP addresses")
 
                 // Add
                 Button(action: viewModel.addEntry) {
@@ -379,13 +484,19 @@ struct ContentView: View {
                 .animation(.easeInOut(duration: 0.25), value: viewModel.showToast)
             }
         }
-        .sheet(isPresented: $viewModel.showEditSheet) {
+        .sheet(isPresented: $viewModel.showEditSheet, onDismiss: { viewModel.finishEditing() }) {
             if let id = viewModel.editingEntryID {
                 EditEntryView(
                     entry: viewModel.bindingForEntry(id: id),
-                    isNew: viewModel.entries.first(where: { $0.id == id })?.domain.isEmpty ?? true
+                    isNew: viewModel.entries.first(where: { $0.id == id })?.domain.isEmpty ?? true,
+                    savedIPs: viewModel.savedIPs,
+                    onSaveIP: { viewModel.addSavedIP(address: $0) },
+                    onManageIPs: { viewModel.requestManageIPsFromEditor() }
                 )
             }
+        }
+        .sheet(isPresented: $viewModel.showManageIPs) {
+            ManageIPsView(viewModel: viewModel)
         }
         .alert("Error", isPresented: $viewModel.showAlert) {
             Button("OK", role: .cancel) {}
